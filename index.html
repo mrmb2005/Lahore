@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lahore Disaster Intelligence &amp; Risk Monitoring System</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <!-- ============================ HEADER ============================ -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <span class="mark-dot"></span><span class="mark-dot"></span><span class="mark-dot"></span>
+      </div>
+      <div>
+        <h1 id="app-title">LAHORE DISASTER INTELLIGENCE &amp; RISK MONITORING SYSTEM</h1>
+        <p class="subtitle">Flood &bull; Drought &bull; Exposure &bull; Multi-Hazard Risk Monitoring</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span class="chip geo-chip" id="district-chip">Lahore District, Pakistan</span>
+      <span class="chip clock-chip" id="clock">--:--:--</span>
+      <button class="btn btn-primary" id="btn-export" title="Download a summary report">&#8595; Export Report</button>
+    </div>
+  </header>
+
+  <!-- ============================ KPI ROW ============================ -->
+  <section class="kpis" id="kpi-row">
+    <div class="kpi-card" data-kpi="flood">
+      <div class="kpi-icon flood">&#127754;</div>
+      <div class="kpi-body">
+        <div class="kpi-value"><span id="kpi-flood">--</span><small>%</small></div>
+        <div class="kpi-label">Flood Risk Index</div>
+        <div class="kpi-sub" id="kpi-flood-sub">cells in risk classes</div>
+      </div>
+    </div>
+    <div class="kpi-card" data-kpi="drought">
+      <div class="kpi-icon drought">&#127793;</div>
+      <div class="kpi-body">
+        <div class="kpi-value"><span id="kpi-drought">--</span><small>%</small></div>
+        <div class="kpi-label">Drought Risk Index</div>
+        <div class="kpi-sub" id="kpi-drought-sub">SPI / NDVI based</div>
+      </div>
+    </div>
+    <div class="kpi-card" data-kpi="mhi">
+      <div class="kpi-icon multi">&#9881;</div>
+      <div class="kpi-body">
+        <div class="kpi-value"><span id="kpi-mhi">--</span><small>%</small></div>
+        <div class="kpi-label">Multi-Hazard Index</div>
+        <div class="kpi-sub" id="kpi-mhi-sub">0.5&times;Flood + 0.5&times;Drought</div>
+      </div>
+    </div>
+    <div class="kpi-card" data-kpi="pop">
+      <div class="kpi-icon pop">&#128101;</div>
+      <div class="kpi-body">
+        <div class="kpi-value"><span id="kpi-pop">--</span><small>M</small></div>
+        <div class="kpi-label">Population at Risk</div>
+        <div class="kpi-sub" id="kpi-pop-sub">in Moderate+ flood zones</div>
+      </div>
+    </div>
+    <div class="kpi-card" data-kpi="assets">
+      <div class="kpi-icon assets">&#127955;</div>
+      <div class="kpi-body">
+        <div class="kpi-value"><span id="kpi-assets">--</span></div>
+        <div class="kpi-label">Critical Assets Exposed</div>
+        <div class="kpi-sub" id="kpi-assets-sub">hospitals + schools in High+ flood</div>
+      </div>
+    </div>
+    <div class="kpi-card" data-kpi="area">
+      <div class="kpi-icon area">&#128506;</div>
+      <div class="kpi-body">
+        <div class="kpi-value"><span id="kpi-area">--</span><small>km&sup2;</small></div>
+        <div class="kpi-label">High-Risk Area</div>
+        <div class="kpi-sub" id="kpi-area-sub">flood &amp; drought hotspots</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================ MAIN ============================ -->
+  <main class="workspace">
+    <!-- ------- Left: controls ------- -->
+    <aside class="panel controls" id="controls">
+      <div class="panel-head">
+        <h2>Layer Controls</h2>
+        <span class="panel-tip">click map to query</span>
+      </div>
+
+      <div class="ctl-block">
+        <h3>HAZARD LAYER</h3>
+        <div class="seg" id="hazard-seg" role="tablist" aria-label="Hazard layer">
+          <button class="seg-btn active" data-hazard="flood" role="tab">&#127754; Flood</button>
+          <button class="seg-btn" data-hazard="drought" role="tab">&#127793; Drought</button>
+          <button class="seg-btn" data-hazard="mhi" role="tab">&#9881; Multi-Hazard</button>
+        </div>
+      </div>
+
+      <div class="ctl-block">
+        <h3>EXPOSURE OVERLAYS</h3>
+        <label class="check"><input type="checkbox" data-layer="population" /> <span></span> Population density</label>
+        <label class="check"><input type="checkbox" data-layer="roads" /> <span></span> Roads / highways</label>
+        <label class="check"><input type="checkbox" data-layer="hospitals" /> <span></span> Hospitals</label>
+        <label class="check"><input type="checkbox" data-layer="schools" /> <span></span> Schools</label>
+        <label class="check"><input type="checkbox" data-layer="hotspots" /> <span></span> Disaster hotspots</label>
+      </div>
+
+      <div class="ctl-block">
+        <h3>BASEMAP</h3>
+        <div class="seg" id="basemap-seg" aria-label="Basemap">
+          <button class="seg-btn" data-basemap="dark">Dark</button>
+          <button class="seg-btn active" data-basemap="streets">Streets</button>
+          <button class="seg-btn" data-basemap="satellite">Satellite</button>
+        </div>
+      </div>
+
+      <div class="ctl-block">
+        <h3>ANALYSIS YEAR</h3>
+        <div class="year-row">
+          <span class="year-min" id="year-min">2015</span>
+          <input type="range" min="0" max="9" value="9" step="1" id="year-slider" />
+          <span class="year-max" id="year-max">2024</span>
+        </div>
+        <div class="year-display">Viewing <b id="year-label">2024</b></div>
+      </div>
+
+      <div class="ctl-block legend-block">
+        <h3>LEGEND</h3>
+        <div id="legend" class="legend">--</div>
+      </div>
+    </aside>
+
+    <!-- ------- Center: map ------- -->
+    <section class="map-wrap">
+      <div id="map"></div>
+      <div class="map-hud" id="map-hud">
+        <span class="hud-main" id="hud-hazard">FLOOD RISK &mdash; 2024</span>
+        <span class="hud-sub" id="hud-cells"></span>
+      </div>
+      <div class="map-instruction">&#128269; Click any cell for a full risk &amp; exposure profile</div>
+    </section>
+
+    <!-- ------- Right: insights ------- -->
+    <aside class="panel insights" id="insights">
+      <div class="panel-head">
+        <h2>Analysis &amp; Insights</h2>
+      </div>
+      <nav class="tabs" id="insight-tabs">
+        <button class="tab active" data-tab="identify">Identify</button>
+        <button class="tab" data-tab="distribution">Distribution</button>
+        <button class="tab" data-tab="trend">Trend</button>
+        <button class="tab" data-tab="zones">Zones</button>
+        <button class="tab" data-tab="exposure">Exposure</button>
+      </nav>
+
+      <div class="tab-body" id="tab-identify">
+        <div class="identify-empty" id="identify-empty">Click a grid cell on the map to inspect its hazard, population and infrastructure exposure.</div>
+        <div class="identify" id="identify" hidden>
+          <div class="identify-head">
+            <span class="zone-badge" id="id-zone">--</span>
+            <span class="risk-badge" id="id-risk">--</span>
+          </div>
+          <div class="metric-bars">
+            <div class="mbar"><div class="mbar-label">Flood Risk</div>
+              <div class="mbar-track"><div class="mbar-fill" id="id-flood-bar"></div></div><span class="mbar-val" id="id-flood-val">--</span></div>
+            <div class="mbar"><div class="mbar-label">Drought Risk</div>
+              <div class="mbar-track"><div class="mbar-fill" id="id-drought-bar"></div></div><span class="mbar-val" id="id-drought-val">--</span></div>
+            <div class="mbar"><div class="mbar-label">Multi-Hazard</div>
+              <div class="mbar-track"><div class="mbar-fill" id="id-mhi-bar"></div></div><span class="mbar-val" id="id-mhi-val">--</span></div>
+          </div>
+          <div class="identify-grid" id="identify-grid"></div>
+        </div>
+      </div>
+
+      <div class="tab-body" id="tab-distribution" hidden>
+        <p class="tab-note" id="dist-note">Share of area by risk class</p>
+        <div class="chart-box"><canvas id="chart-distribution"></canvas></div>
+        <div class="dist-breakdown" id="dist-breakdown"></div>
+      </div>
+
+      <div class="tab-body" id="tab-trend" hidden>
+        <p class="tab-note">District mean risk index, 2015&ndash;2024. Click a point to jump to that year.</p>
+        <div class="chart-box"><canvas id="chart-trend"></canvas></div>
+      </div>
+
+      <div class="tab-body" id="tab-zones" hidden>
+        <p class="tab-note">Administrative comparison (mean index %)</p>
+        <div class="chart-box"><canvas id="chart-zones"></canvas></div>
+        <div class="table-scroll"><table class="data-table" id="zone-table">
+          <thead><tr><th>Zone</th><th>Pop.</th><th>Area</th><th>Flood</th><th>Drought</th><th>MHI</th></tr></thead>
+          <tbody id="zone-table-body"></tbody>
+        </table></div>
+      </div>
+
+      <div class="tab-body" id="tab-exposure" hidden>
+        <p class="tab-note">Assets inside high / very-high flood risk zones</p>
+        <div class="chart-box"><canvas id="chart-exposure"></canvas></div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- ============================ FOOTER ============================ -->
+  <footer class="dock">
+    <section class="panel hot-panel">
+      <div class="panel-head">
+        <h2>Top Disaster Hotspots</h2>
+        <span class="panel-tip">baseline 2024 &middot; click to zoom</span>
+      </div>
+      <table class="data-table hotspot-table" id="hotspot-table">
+        <thead><tr>
+          <th>Rank</th><th>Level</th><th>Dominant</th>
+          <th>Area (km&sup2;)</th><th>Pop.</th><th>Hosp.</th><th>Sch.</th><th>Road (km)</th><th></th>
+        </tr></thead>
+        <tbody id="hotspot-table-body"></tbody>
+      </table>
+    </section>
+    <section class="panel alert-panel">
+      <div class="panel-head">
+        <h2>Disaster Alerts</h2>
+        <span class="panel-tip">auto-generated from statistics</span>
+      </div>
+      <div class="alerts" id="alerts-feed"></div>
+    </section>
+  </footer>
+
+  <!-- ============================ SCRIPTS ============================ -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <script src="data/dashboard_data.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/map.js"></script>
+  <script src="js/charts.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
