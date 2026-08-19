@@ -47,8 +47,13 @@
     <!-- ---------------- MAP VIEW (Overview / Risk Map) ---------------- -->
     <section class="view mapview" id="view-map">
       <aside class="panel controls" id="controls">
-        <div class="panel-head"><h2>Layer Controls</h2></div>
-
+        <div class="panel-head">
+          <h2>Layer Controls</h2>
+          <button class="panel-toggle" id="toggle-controls" type="button" aria-expanded="true" aria-label="Collapse layer controls" title="Collapse panel">
+            <svg class="chev" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="m14 6-6 6 6 6"/></svg>
+          </button>
+        </div>
+        <div class="panel-body">
         <div class="ctl-block">
           <h3>HAZARD LAYER</h3>
           <div class="seg tb-hz" id="hazard-seg" role="tablist" aria-label="Hazard layer">
@@ -77,6 +82,7 @@
             <button class="seg-btn bm-btn" data-basemap="dark">Night</button>
           </div>
         </div>
+        </div>
       </aside>
 
       <section class="map-wrap">
@@ -100,11 +106,18 @@
       </section>
 
       <aside class="panel insights" id="insights">
-        <div class="panel-head"><h2>Snapshot</h2></div>
+        <div class="panel-head">
+          <h2>Snapshot</h2>
+          <button class="panel-toggle" id="toggle-insights" type="button" aria-expanded="true" aria-label="Collapse snapshot panel" title="Collapse panel">
+            <svg class="chev" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="m10 6 6 6-6 6"/></svg>
+          </button>
+        </div>
+        <div class="panel-body">
         <div class="card snapshot" id="context"></div>
         <div class="card" id="quick-stats"></div>
         <div class="card" id="story-card"><p class="story" id="story"></p></div>
         <ul class="mapstats" id="mapstats-list"></ul>
+        </div>
       </aside>
     </section>
 

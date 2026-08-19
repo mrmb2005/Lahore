@@ -161,7 +161,46 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
   padding: 12px;
   box-shadow: 0 1px 3px rgba(23, 59, 94, 0.06);
 }
-.panel-head h2 { font-size: 13px; letter-spacing: 0.4px; color: var(--navy); margin-bottom: 8px; }
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.panel-head h2 { font-size: 13px; letter-spacing: 0.4px; color: var(--navy); margin-bottom: 0; }
+
+.panel-toggle {
+  border: 0;
+  background: transparent;
+  color: var(--faint);
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+  padding: 0;
+}
+.panel-toggle:hover { background: var(--panel-2); color: var(--navy); }
+.panel-toggle .chev { transition: transform 0.15s ease; }
+
+.panel-body { display: block; }
+
+/* collapsed panels become slim rails; the map takes the freed space */
+.panel.collapsed { padding: 8px; align-items: center; justify-content: center; }
+.panel.collapsed .panel-body { display: none; }
+.panel.collapsed .panel-head h2 { display: none; }
+.panel.collapsed .panel-head { justify-content: center; }
+.panel.collapsed .panel-toggle .chev { transform: rotate(180deg); }
+
+.mapview.ctl-collapsed { grid-template-columns: 44px 1fr 300px; }
+.mapview.ins-collapsed { grid-template-columns: 250px 1fr 44px; }
+.mapview.ctl-collapsed.ins-collapsed { grid-template-columns: 44px 1fr 44px; }
+
+.mapview .insights .panel-body { display: flex; flex-direction: column; gap: 12px; }
+.mapview .insights.collapsed .panel-body { display: none; }
 
 .ctl-block { margin-top: 14px; }
 .ctl-block:first-of-type { margin-top: 0; }
@@ -602,9 +641,12 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
 @media (max-width: 1080px) {
   .mapview { grid-template-columns: 220px 1fr; grid-template-rows: 1fr auto; }
   .mapview .insights { grid-column: 1 / -1; max-height: 40vh; order: 3; }
+  .mapview.ctl-collapsed, .mapview.ins-collapsed, .mapview.ctl-collapsed.ins-collapsed { grid-template-columns: 44px 1fr; }
+  .mapview .insights.collapsed { max-height: none; }
 }
 @media (max-width: 760px) {
   .mapview { grid-template-columns: 1fr; height: auto; }
+  .mapview.ctl-collapsed, .mapview.ins-collapsed, .mapview.ctl-collapsed.ins-collapsed { grid-template-columns: 1fr; }
   .map-shell { min-height: 60vh; }
   .topbar, .brand, .top-actions { flex-wrap: wrap; }
   .grid-2 { grid-template-columns: 1fr; }

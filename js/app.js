@@ -38,6 +38,7 @@
     wireOverlayChips();
     wireBasemapSeg();
     wireYearSelect();
+    wirePanelToggles();
     wireAlertsDrawer();
     wireExport();
     wireExploreButton();
@@ -143,6 +144,29 @@
   function wireYearSelect() {
     const sel = LDI.$("#year-select");
     sel.addEventListener("change", () => setYear(Number(sel.value)));
+  }
+
+  /* -------------------------------------------- collapsible side panels */
+  function wirePanelToggles() {
+    const mapView = LDI.$("#view-map");
+    const specs = [
+      ["toggle-controls", "controls", "ctl-collapsed"],
+      ["toggle-insights", "insights", "ins-collapsed"],
+    ];
+    specs.forEach(([btnId, panelId, cls]) => {
+      const btn = LDI.$("#" + btnId);
+      const panel = LDI.$("#" + panelId);
+      if (!btn || !panel || !mapView) return;
+      btn.addEventListener("click", () => {
+        const collapsed = panel.classList.toggle("collapsed");
+        mapView.classList.toggle(cls, collapsed);
+        btn.setAttribute("aria-expanded", String(!collapsed));
+        btn.title = collapsed ? "Expand panel" : "Collapse panel";
+        requestAnimationFrame(() => {
+          if (LDI.map && LDI.map.invalidateSize) LDI.map.invalidateSize();
+        });
+      });
+    });
   }
 
   function setYear(idx) {
