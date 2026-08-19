@@ -1,10 +1,9 @@
 /* ==========================================================================
- * LDI.app - bootstrap and event wiring.
+ * LDI.app - bootstrap and event wiring for the command-center layout.
  * ========================================================================== */
 (function () {
 
   const C = LDI.CONFIG;
-  let visitedTabs = new Set();
 
   document.addEventListener("DOMContentLoaded", () => {
 
@@ -12,121 +11,205 @@
     LDI.data.load();
 
     const meta = LDI.data.raw.meta;
-    if (meta.name) LDI.$("#app-title").textContent = meta.name;
-    if (meta.subtitle) LDI.$(".subtitle").textContent = meta.subtitle;
-    if (meta.district) LDI.$("#district-chip").textContent = meta.district;
+    if (meta.district && LDI.$("#district-chip")) LDI.$("#district-chip").textContent = meta.district;
 
-    if (!window.Chart) {
-      LDI.$("#map").innerHTML = "<div class='map-instruction'>Chart.js failed to load - no internet connection.</div>";
-    }
     if (!window.L) {
-      alert("Leaflet failed to load. Open the dashboard with an internet connection.");
+      LDI.$("#map").innerHTML = "<div class='map-instruction'>Leaflet failed to load. Open with an internet connection.</div>";
+    }
+    if (!window.Chart) {
+      const el = LDI.$("#chart-distribution");
+      if (el) el.closest(".card").innerHTML += "<p class='card-note'>Chart.js failed to load - no internet connection.</p>";
     }
 
-    /* 2. initialise map + static renderings --------------------------- */
+    /* 2. static renderings ------------------------------------------- */
+    populateYearSelect();
     LDI.map.init();
 
-    const years = LDI.data.years();
-    LDI.$("#year-min").textContent = years[0];
-    LDI.$("#year-max").textContent = years[years.length - 1];
-    LDI.$("#year-slider").max = String(years.length - 1);
-    LDI.$("#year-slider").value = String(LDI.data.state.yearIndex);
-
-    ui().renderKpis(LDI.data.computeYearKpis());
+    ui().renderRiskSummary();
+    ui().renderStory();
+    ui().renderQuickStats();
+    ui().renderMapStats();
     ui().renderAlerts(LDI.data.raw.stats.alerts);
-    ui().renderHotspots(LDI.data.raw.stats.hotspots);
-    ui().initClock();
+    ui().renderHotspots(LDI.data.hotspotsForYear(LDI.data.state.yearIndex));
 
     /* 3. controls ----------------------------------------------------- */
+    wireNav();
     wireHazardSeg();
+    wireOverlayChips();
     wireBasemapSeg();
-    wireExposureChecks();
-    wireYearSlider();
-    wireTabs();
+    wireYearSelect();
+    wireAlertsDrawer();
     wireExport();
+    wireExploreButton();
   });
 
-  /* ------------------------------------------------------------ wiring */
+  /* ------------------------------------------------------------ helpers */
   function ui() { return LDI.ui; }
   function charts() { return LDI.charts; }
 
-  function wireHazardSeg() {
-    LDI.$$("#hazard-seg .seg-btn").forEach((btn) => {
+  function populateYearSelect() {
+    const sel = LDI.$("#year-select");
+    if (!sel) return;
+    const years = LDI.data.years();
+    sel.innerHTML = years.map((y, i) =>
+      '<option value="' + i + '"' + (i === LDI.data.state.yearIndex ? ' selected' : '') + '>' + y + '</option>'
+    ).join("");
+  }
+
+  /* --------------------------------------------------------- view nav */
+  const MAP_VIEWS = { overview: true, riskmap: true };
+
+  function wireNav() {
+    LDI.$$("#nav .nav-btn").forEach((btn) => {
+      btn.addEventListener("click", () => showView(btn.dataset.view));
+    });
+  }
+
+  function showView(name) {
+    LDI.$$("#nav .nav-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.view === name);
+    });
+    const mapish = name === "overview" || name === "riskmap";
+    const target = mapish ? "#view-map" : "#view-" + name;
+    LDI.$$("#workspace .view").forEach((v) => {
+      v.hidden = ("#" + v.id) !== target;
+    });
+    LDI.$("#workspace").dataset.view = name;
+    if (name === "analytics") {
+      charts().updateDistribution();
+      charts().updateTrend();
+      charts().updateZones();
+      charts().updateExtremes();
+    }
+    if (name === "exposure") {
+      charts().updateExposure();
+      charts().updateExpoZones();
+    }
+    requestAnimationFrame(() => {
+      if (name === "analytics" || name === "exposure") charts().updateAll();
+      if (LDI.map && LDI.map.invalidate) LDI.map.invalidate();
+    });
+  }
+
+  function activate(containerSel, btnSel, key) {
+    LDI.$(containerSel).querySelectorAll(btnSel).forEach((btn) => {
       btn.addEventListener("click", () => {
-        LDI.$$("#hazard-seg .seg-btn").forEach((b) => b.classList.remove("active"));
+        LDI.$(containerSel).querySelectorAll(btnSel).forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
-        LDI.data.state.hazard = btn.dataset.hazard;
-        LDI.map.setHazard(LDI.data.state.hazard);
-        updateVisitedCharts();
+        LDI.data.state[key] = btn.dataset[key];
+        applyState();
+      });
+    });
+  }
+
+  function applyState() {
+    LDI.map.setHazard(LDI.data.state.hazard);
+    LDI.map.setBasemap(LDI.data.state.basemap);
+    refreshSide();
+    updateAllCharts();
+  }
+
+  function wireHazardSeg() {
+    activate("#hazard-seg", ".hz-btn", "hazard");
+    LDI.$$("#hazard-seg .hz-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.hazard === LDI.data.state.hazard);
+    });
+  }
+
+  function wireOverlayChips() {
+    LDI.$$("#overlay-chips .chip-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const key = btn.dataset.layer;
+        const on = !LDI.data.state.exposure[key];
+        LDI.data.state.exposure[key] = on;
+        btn.classList.toggle("active", on);
+        if (key === "hotspots") LDI.map.toggleHotspots(on);
+        else if (key === "zones") LDI.map.toggleAnalysisZones(on);
+        else if (key === "boundary") LDI.map.toggleBoundary(on);
+        else LDI.map.toggleExposure(key, on);
+        refreshSide();
       });
     });
   }
 
   function wireBasemapSeg() {
-    LDI.$$("#basemap-seg .seg-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        LDI.$$("#basemap-seg .seg-btn").forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
-        LDI.data.state.basemap = btn.dataset.basemap;
-        LDI.map.setBasemap(LDI.data.state.basemap);
-      });
+    activate("#basemap-seg", ".bm-btn", "basemap");
+    LDI.$$("#basemap-seg .bm-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.basemap === LDI.data.state.basemap);
     });
   }
 
-  function wireExposureChecks() {
-    LDI.$$(".controls input[type='checkbox']").forEach((chk) => {
-      chk.addEventListener("change", () => {
-        const key = chk.dataset.layer;
-        LDI.data.state.exposure[key] = chk.checked;
-        if (key === "hotspots") LDI.map.toggleHotspots(chk.checked);
-        else LDI.map.toggleExposure(key, chk.checked);
-      });
-    });
-  }
-
-  function wireYearSlider() {
-    const slider = LDI.$("#year-slider");
-    slider.addEventListener("input", () => setYear(Number(slider.value)));
+  /* ------------------------------------------------------- year select */
+  function wireYearSelect() {
+    const sel = LDI.$("#year-select");
+    sel.addEventListener("change", () => setYear(Number(sel.value)));
   }
 
   function setYear(idx) {
     LDI.data.state.yearIndex = idx;
-    LDI.$("#year-slider").value = String(idx);
-    LDI.$("#year-label").textContent = LDI.data.years()[idx];
+    const sel = LDI.$("#year-select");
+    if (sel) sel.value = String(idx);
     LDI.map.setYear(idx);
-    ui().renderKpis(LDI.data.computeYearKpis(idx));
-    const sel = LDI.map.getSelected();
-    if (sel) ui().renderIdentify(sel);
-    updateVisitedCharts();
+    ui().renderHotspots(LDI.data.hotspotsForYear(idx));
+    refreshSide();
+    updateAllCharts();
   }
-  window.LDI.setYear = setYear; // also callable from chart clicks
+  window.LDI.setYear = setYear; // callable from chart clicks
 
-  function wireTabs() {
-    LDI.$$("#insight-tabs .tab").forEach((tab) => {
-      tab.addEventListener("click", () => {
-        LDI.$$("#insight-tabs .tab").forEach((t) => t.classList.remove("active"));
-        tab.classList.add("active");
-        const name = tab.dataset.tab;
-        LDI.$$(".tab-body").forEach((body) => { body.hidden = body.id !== "tab-" + name; });
-        visitedTabs.add(name);
-        updateTabChart(name);
-        requestAnimationFrame(() => updateTabChart(name)); // recalc size once visible
-      });
+  /* ------------------------------------------------------- side content */
+  function refreshSide() {
+    if (LDI.map && LDI.map.getSelected && LDI.map.getSelected()) {
+      ui().renderZoneProfile(LDI.map.getSelected());
+    } else {
+      ui().renderRiskSummary();
+    }
+    ui().renderStory();
+    ui().renderQuickStats();
+    LDI.map.refresh(); // updates HUD + mapstats + legend
+  }
+
+  function updateAllCharts() {
+    charts().updateDistribution();
+    charts().updateTrend();
+    charts().updateZones();
+    charts().updateExtremes();
+    charts().updateExposure();
+    charts().updateExpoZones();
+  }
+
+  /* ------------------------------------------------------ alerts drawer */
+  function wireAlertsDrawer() {
+    const drawer = LDI.$("#alerts-drawer");
+    const scrim = LDI.$("#scrim");
+    const open = () => {
+      drawer.classList.add("open");
+      drawer.setAttribute("aria-hidden", "false");
+      scrim.hidden = false;
+    };
+    const close = () => {
+      drawer.classList.remove("open");
+      drawer.setAttribute("aria-hidden", "true");
+      scrim.hidden = true;
+    };
+    LDI.$("#btn-alerts").addEventListener("click", open);
+    LDI.$("#btn-close-alerts").addEventListener("click", close);
+    scrim.addEventListener("click", close);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && drawer.classList.contains("open")) close();
     });
   }
 
-  function updateTabChart(name) {
-    if (name === "distribution") charts().updateDistribution();
-    if (name === "trend") charts().updateTrend();
-    if (name === "zones") charts().updateZones();
-    if (name === "exposure") charts().updateExposure();
-  }
-
-  function updateVisitedCharts() {
-    visitedTabs.forEach((name) => updateTabChart(name));
-  }
-
+  /* ------------------------------------------------------------ export */
   function wireExport() {
     LDI.$("#btn-export").addEventListener("click", () => ui().exportReport());
   }
+
+  /* -------------------------------------------------------- explore btn */
+  function wireExploreButton() {
+    const btn = LDI.$("#btn-explore");
+    if (btn) btn.addEventListener("click", () => showView("riskmap"));
+  }
+
+  /* ------------------------------------------------- map invalidate */
+  window.LDI.showMapView = () => showView("riskmap");
 })();

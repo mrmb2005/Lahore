@@ -97,7 +97,11 @@ var floodHazard = occurrenceNorm
   .clamp(0, 1)
   .rename('flood_hazard');
 
-Map.addLayer(floodHazard, {min: 0, max: 1, palette: ['#1a9641', '#a6d96a', '#ffffbf', '#fdae61', '#d7191c']}, 'Flood hazard', true);
+// Display ONLY the continuous raster, clipped to Lahore. The grid below is
+// used for analysis/sampling only and is never added to the map.
+Map.addLayer(floodHazard.clip(aoi),
+  {min: 0, max: 1, opacity: 0.65, palette: ['0066FF', '00BFFF', 'FFFF00', 'FFA500', 'FF0000']},
+  'Flood Risk (continuous)', true);
 
 // ----------------------------------------------------------------------------
 // 4. PER-YEAR FLOOD STRENGTH (monsoon wetness fraction via Landsat NDWI)
@@ -177,7 +181,7 @@ function classFrom(value) {
 }
 var floodClass = classFrom(floodHazard).rename('flood_class');
 
-Map.addLayer(floodClass, {min: 0, max: 4, palette: ['#1a9641', '#a6d96a', '#ffffbf', '#fdae61', '#d7191c']}, 'Flood class', false);
+Map.addLayer(floodClass.clip(aoi), {min: 0, max: 4, palette: ['#1a9641', '#a6d96a', '#ffffbf', '#fdae61', '#d7191c']}, 'Flood class', false);
 
 // ----------------------------------------------------------------------------
 // 6. EXPORTS

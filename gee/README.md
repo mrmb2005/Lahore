@@ -33,6 +33,9 @@ paste, and **Run** in order:
    - Per-year strength = monsoon wetness fraction (Landsat NDWI) z-scored.
    - Classified 0–1 into **Very Low / Low / Moderate / High / Very High**
      (equal intervals 0.2/0.4/0.6/0.8 — matches the dashboard legend).
+   - The map shows the **continuous raster** only (`.clip(aoi)`, opacity 0.65,
+     blue→red for flood, green→red for drought). The analysis grid is never
+     added to the map — it exists solely for sampling/export.
    - Set `ASSET_ROOT = 'users/yourname/lahore'`, then start the export tasks.
 2. `drought_model.js`
    - Drought = 50% Vegetation Condition Index (MODIS MOD13A1, 2000–2024

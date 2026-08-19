@@ -38,8 +38,10 @@ function classFrom(value) {
 var mhiClass = classFrom(mhi).rename('mhi_class');
 var hotspotClass = classFrom(floodHazard.max(droughtHazard)).rename('hotspot_class');
 
-Map.addLayer(mhi, {min: 0, max: 1, palette: ['#1a9641', '#a6d96a', '#ffffbf', '#fdae61', '#d7191c']}, 'Multi-Hazard Index', true);
-Map.addLayer(hotspotClass, {min: 0, max: 4, palette: ['#1a9641', '#a6d96a', '#ffffbf', '#fdae61', '#d7191c']}, 'Hotspot class', false);
+Map.addLayer(mhi.clip(aoi),
+  {min: 0, max: 1, opacity: 0.65, palette: ['2166AC', '67A9CF', 'D1E5F0', 'FDDBC7', 'B2182B']},
+  'Multi-Hazard Index (continuous)', true);
+Map.addLayer(hotspotClass.clip(aoi), {min: 0, max: 4, palette: ['#1a9641', '#a6d96a', '#ffffbf', '#fdae61', '#d7191c']}, 'Hotspot class', false);
 
 // ----------------------------------------------------------------------------
 // 3. ANNUAL MHI STACK 2015-2024 (mean of annual flood & drought bands)

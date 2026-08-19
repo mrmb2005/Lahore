@@ -97,7 +97,11 @@ var annualDrought = ee.ImageCollection(outYears.map(function (y) {
 var droughtHazard = annualDrought.mean().rename('drought_hazard');
 var droughtCurrent = annualDrought.filter(ee.Filter.eq('year', 2024)).first();
 
-Map.addLayer(droughtHazard, {min: 0, max: 1, palette: ['#1a9641', '#a6d96a', '#ffffbf', '#fdae61', '#d7191c']}, 'Drought hazard', true);
+// Display ONLY the continuous raster, clipped to Lahore. The grid is used for
+// analysis/sampling only and is never added to the map.
+Map.addLayer(droughtHazard.clip(aoi),
+  {min: 0, max: 1, opacity: 0.65, palette: ['00A65A', '9ACD32', 'FFFF00', 'FFA500', 'D7191C']},
+  'Drought Risk (continuous)', true);
 
 // ----------------------------------------------------------------------------
 // 5. CLASSIFICATION + GRID SAMPLING

@@ -81,7 +81,7 @@ LDI.charts = (function () {
     LDI.$("#dist-breakdown").innerHTML =
       `<div class="dist-breakdown">${html}</div>`;
     LDI.$("#dist-note").textContent =
-      `${C.HAZARDS[haz].label} â€” ${n} zones Â· thresholds ${breaks[1].toFixed(1)}â€“${breaks[2].toFixed(1)}â€“${breaks[3].toFixed(1)}â€“${breaks[4].toFixed(1)}`;
+      `${C.HAZARDS[haz].label} — ${n} zones · thresholds ${breaks[1].toFixed(1)}–${breaks[2].toFixed(1)}–${breaks[3].toFixed(1)}–${breaks[4].toFixed(1)}`;
   }
 
   /* --------------------------------------------------------------- trend */
@@ -190,11 +190,90 @@ LDI.charts = (function () {
     const e = LDI.data.exposureSummary(LDI.data.state.yearIndex);
     chart.data.datasets[0].data = [e.pop, e.hospitals, e.schools, e.road_km];
     chart.update();
+    const note = LDI.$("#expo-note");
+    if (note) {
+      note.textContent = `${C.HAZARDS[LDI.data.state.hazard].label} &ndash; assets inside High+ zones, ${LDI.data.years()[LDI.data.state.yearIndex]}`;
+    }
+  }
+
+  /* ------------------------------------------------------------- extremes */
+  function updateExtremes() {
+    const chart = ensure("chart-extremes", () => ({
+      type: "bar",
+      data: {
+        labels: [],
+        datasets: [{ label: "Mean risk %", data: [], backgroundColor: "rgba(91,141,184,.75)", borderRadius: 3 }],
+      },
+      options: Object.assign({}, baseOpts, {
+        indexAxis: "y",
+        scales: {
+          x: { ticks: { color: tickColor(), callback: (v) => v + "%" }, grid: { color: "#e9f0f7" } },
+          y: { ticks: { color: "#33475b", font: { size: 11 } }, grid: { display: false } },
+        },
+      }),
+    }));
+    if (!chart) return;
+    const hz = LDI.data.state.hazard;
+    const yi = LDI.data.state.yearIndex;
+    const agg = {};
+    LDI.data.raw.grid.features.forEach((f) => {
+      const z = f.properties.zone;
+      agg[z] = agg[z] || { sum: 0, n: 0 };
+      agg[z].sum += LDI.data.hazardValue(f, hz, yi);
+      agg[z].n++;
+    });
+    const rows = Object.keys(agg)
+      .map((z) => ({ zone: z, mean: 100 * agg[z].sum / agg[z].n }))
+      .sort((a, b) => b.mean - a.mean)
+      .slice(0, 6);
+    chart.data.labels = rows.map((r) => r.zone);
+    chart.data.datasets[0].data = rows.map((r) => +r.mean.toFixed(1));
+    chart.update();
+  }
+
+  /* ----------------------------------------------------- exposure by zone */
+  function updateExpoZones() {
+    const chart = ensure("chart-expo-zones", () => ({
+      type: "bar",
+      data: {
+        labels: [],
+        datasets: [
+          { label: "Hospitals", data: [], backgroundColor: "#a89bd1", borderRadius: 3 },
+          { label: "Schools", data: [], backgroundColor: "#7aa6cf", borderRadius: 3 },
+          { label: "Roads (km)", data: [], backgroundColor: "#e5a25c", borderRadius: 3 },
+        ],
+      },
+      options: Object.assign({}, baseOpts, {
+        indexAxis: "y",
+        scales: {
+          x: { ticks: { color: tickColor() }, grid: { color: "#e9f0f7" } },
+          y: { ticks: { color: "#33475b", font: { size: 11 } }, grid: { display: false } },
+        },
+      }),
+    }));
+    if (!chart) return;
+    const yi = LDI.data.state.yearIndex;
+    const agg = {};
+    LDI.data.raw.grid.features.forEach((f) => {
+      if (LDI.data.hazardClass(f, "flood", yi) < 3) return;
+      const z = f.properties.zone;
+      agg[z] = agg[z] || { hosp: 0, sch: 0, road: 0 };
+      agg[z].hosp += f.properties.hospitals || 0;
+      agg[z].sch += f.properties.schools || 0;
+      agg[z].road += f.properties.road_km || 0;
+    });
+    const zones = Object.keys(agg);
+    chart.data.labels = zones;
+    chart.data.datasets[0].data = zones.map((z) => agg[z].hosp);
+    chart.data.datasets[1].data = zones.map((z) => agg[z].sch);
+    chart.data.datasets[2].data = zones.map((z) => +agg[z].road.toFixed(1));
+    chart.update();
   }
 
   /* ------------------------------------------------ public API */
   return {
-    updateDistribution, updateTrend, updateZones, updateExposure,
-    updateAll: () => { updateDistribution(); updateTrend(); updateZones(); updateExposure(); },
+    updateDistribution, updateTrend, updateZones, updateExtremes,
+    updateExposure, updateExpoZones,
+    updateAll: () => { updateDistribution(); updateTrend(); updateZones(); updateExtremes(); updateExposure(); updateExpoZones(); },
   };
 })();

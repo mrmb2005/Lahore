@@ -13,7 +13,6 @@ LDI.CONFIG = {
     flood: {
       label: "Flood Risk",
       short: "Flood",
-      icon: "🌊",
       key: "flood",
       trendKey: "flood_trend",
       classKey: "flood_class_by_year",
@@ -22,7 +21,6 @@ LDI.CONFIG = {
     drought: {
       label: "Drought Risk",
       short: "Drought",
-      icon: "🌵",
       key: "drought",
       trendKey: "drought_trend",
       classKey: "drought_class_by_year",
@@ -31,7 +29,6 @@ LDI.CONFIG = {
     mhi: {
       label: "Multi-Hazard Index",
       short: "Multi-Hazard",
-      icon: "⚙",
       key: "mhi",
       trendKey: "mhi_trend",
       classKey: "mhi_class_by_year",

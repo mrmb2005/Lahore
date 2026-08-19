@@ -13,7 +13,7 @@ LDI.data = (function () {
   let state = {
     hazard: "flood",
     yearIndex: null,
-    exposure: { population: false, roads: false, hospitals: false, schools: false, hotspots: false },
+    exposure: { population: false, roads: false, hospitals: false, schools: false, hotspots: false, zones: false, boundary: true },
     basemap: "streets",
     selected: null,
   };
@@ -130,10 +130,50 @@ LDI.data = (function () {
     return dist;
   }
 
+  /* high / very-high zone counts for a hazard + year */
+  function yearHighCounts(hazard, yearIndex) {
+    const yi = yearIndex == null ? state.yearIndex : yearIndex;
+    const dist = distributionFor(hazard, yi);
+    return {
+      high: dist[3],
+      veryHigh: dist[4],
+      total: dist.reduce((a, b) => a + b, 0),
+    };
+  }
+
+  /* dominant risk class + trend for a zone in a year (vs previous year) */
+  function dominant(feature, yearIndex) {
+    const yi = yearIndex == null ? state.yearIndex : yearIndex;
+    const cls = (h) => hazardClass(feature, h, yi);
+    const topClass = Math.max(cls("flood"), cls("drought"), cls("mhi"));
+    const prev = Math.max(0, yi - 1);
+    const prevClass = Math.max(
+      hazardClass(feature, "flood", prev),
+      hazardClass(feature, "drought", prev),
+      hazardClass(feature, "mhi", prev)
+    );
+    return {
+      topClass,
+      trend: topClass > prevClass ? "up" : topClass < prevClass ? "down" : "stable",
+    };
+  }
+
+  /* hotspots for one year (already cropped to the district boundary by tools/) */
+  function hotspotsForYear(yearIndex) {
+    const yi = yearIndex == null ? state.yearIndex : yearIndex;
+    const bucket = raw.stats && raw.stats.hotspots_by_year;
+    if (bucket) {
+      const year = state.years[yi];
+      return bucket[String(year)] || bucket[year] || [];
+    }
+    return raw.stats.hotspots || [];
+  }
+
   const api = {
     load, state, get raw() { return raw; },
     years: () => state.years,
     hazardValue, hazardClass, computeYearKpis, exposureSummary, distributionFor,
+    yearHighCounts, dominant, hotspotsForYear,
   };
   return api;
 })();

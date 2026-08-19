@@ -153,6 +153,16 @@ def main():
         sys.exit("grid.geojson not found in %s" % args.input)
 
     features = normalize_grid(grid_fc, years)
+
+    # Crop the grid to the district boundary (data/lahore_boundary.geojson)
+    # so cells outside the district do not render or affect the stats.
+    bpath = os.path.join(args.input, "lahore_boundary.geojson")
+    if not os.path.exists(bpath):
+        bpath = os.path.join(args.output, "lahore_boundary.geojson")
+    bnd = load_json(bpath)
+    if bnd and bnd.get("features"):
+        features = core.crop_to_boundary(features, bnd["features"][0])
+
     if stats is None:
         stats = core.compute_stats(features, infra_fc.get("features", []), years, meta)
 

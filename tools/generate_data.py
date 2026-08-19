@@ -318,6 +318,15 @@ for f in infra:
 for f in features:
     f["properties"]["road_km"] = round(f["properties"]["road_km"], 3)
 
+# Crop the grid to the real Lahore district boundary so nothing renders
+# outside the district outline (boundary lives in data/lahore_boundary.geojson)
+bpath = os.path.join(OUT, "lahore_boundary.geojson")
+if os.path.exists(bpath):
+    with open(bpath, encoding="utf-8") as fh:
+        bnd = json.load(fh)
+    if bnd.get("features"):
+        features = core.crop_to_boundary(features, bnd["features"][0])
+
 # --------------------------------------------------------------------------- #
 # Stats + outputs
 # --------------------------------------------------------------------------- #

@@ -10,6 +10,7 @@ Everything here is pure Python (no GEE / numpy dependency).
 import json
 import math
 import os
+from collections import Counter
 
 CLASS_NAMES = ["Very Low", "Low", "Moderate", "High", "Very High"]
 CLASS_COLORS = {
@@ -55,6 +56,48 @@ def classify(value, breaks):
         if value <= b:
             return i
     return 4
+
+
+def point_in_polygon(lon, lat, ring):
+    """Ray-casting point-in-polygon test (ring = list of [lon, lat])."""
+    inside = False
+    n = len(ring)
+    for i in range(n):
+        a = ring[i]
+        b = ring[(i + 1) % n]
+        if (a[1] > lat) != (b[1] > lat):
+            if lon < (b[0] - a[0]) * (lat - a[1]) / (b[1] - a[1]) + a[0]:
+                inside = not inside
+    return inside
+
+
+def crop_to_boundary(grid_features, boundary_feature):
+    """Drop grid cells whose centroid lies outside the district boundary.
+
+    `boundary_feature` may be a single GeoJSON feature (Polygon / MultiPolygon).
+    Returns a new list keeping only cells with a centroid inside an outer ring.
+    """
+    geom = boundary_feature["geometry"]
+    rings = []
+    if geom["type"] == "Polygon":
+        rings = [geom["coordinates"][0]]
+    elif geom["type"] == "MultiPolygon":
+        rings = [poly[0] for poly in geom["coordinates"]]
+
+    def inside(lon, lat):
+        return any(point_in_polygon(lon, lat, ring) for ring in rings)
+
+    kept = []
+    dropped = 0
+    for f in grid_features:
+        c = f["geometry"]["coordinates"][0][0]
+        if inside(c[0], c[1]):
+            kept.append(f)
+        else:
+            dropped += 1
+    if dropped:
+        print("  cropped {0}/{1} cells outside district boundary".format(dropped, len(grid_features)))
+    return kept
 
 
 def quantile_breaks(values, ks=(0.2, 0.4, 0.6, 0.8)):
@@ -220,7 +263,7 @@ def compute_stats(grid_features, infra_features, years, meta):
         })
     zone_table.sort(key=lambda z: z["mhi_pct"], reverse=True)
 
-    # --- hotspot clustering (flood-fill on adjacent High+ MHI cells) -------- #
+    # --- hotspot clustering (flood-fill on adjacent High+ cells, per year) --- #
     # build a quick lat/lon -> index map for adjacency
     idx_by_ll = {}
     for i, f in enumerate(grid_features):
@@ -251,8 +294,72 @@ def compute_stats(grid_features, infra_features, years, meta):
     step_lat = step_lat or 0.02
     step_lon = step_lon or 0.0225
 
-    hotspots = []
-    visited = set()
+    # --- asset names inside a cluster (drives the Hotspots page/table) ------ #
+    def point_in_cell(lat, lon, cell):
+        ring = cell["geometry"]["coordinates"][0]
+        xs = [c[0] for c in ring]
+        ys = [c[1] for c in ring]
+        return min(xs) <= lon <= max(xs) and min(ys) <= lat <= max(ys)
+
+    def dominant_zone_name(cluster, lat, lon):
+        # zone of the cell containing the cluster centroid (fallback: nearest)
+        best = None
+        best_d = None
+        fallback = None
+        for j in cluster:
+            p = grid_features[j]["properties"]
+            z = p.get("zone")
+            ring = grid_features[j]["geometry"]["coordinates"][0]
+            xs = [pt[0] for pt in ring]
+            ys = [pt[1] for pt in ring]
+            if z and min(xs) <= lon <= max(xs) and min(ys) <= lat <= max(ys):
+                return z
+            c = ring[0]
+            d = (c[1] - lat) ** 2 + (c[0] - lon) ** 2
+            if best_d is None or d < best_d:
+                best_d = d
+                best = p
+                fallback = z
+        if fallback:
+            return fallback
+        zones = [grid_features[j]["properties"].get("zone") for j in cluster]
+        zones = [z for z in zones if z]
+        return Counter(zones).most_common(1)[0][0] if zones else None
+
+    def collect_asset_names(cluster, kind):
+        cells = [grid_features[j] for j in cluster]
+        names = []
+        for f in infra_features:
+            fk = f["properties"].get("kind")
+            if fk != kind:
+                continue
+            if kind == "road":
+                coords = f["geometry"]["coordinates"]
+                hit = False
+                for (a, b) in zip(coords, coords[1:]):
+                    for t in (0.0, 0.5, 1.0):
+                        if any(point_in_cell(a[1] + (b[1] - a[1]) * t,
+                                              a[0] + (b[0] - a[0]) * t, c) for c in cells):
+                            hit = True
+                            break
+                    if hit:
+                        break
+                if not hit:
+                    continue
+            else:
+                lon, lat = f["geometry"]["coordinates"]
+                if not any(point_in_cell(lat, lon, c) for c in cells):
+                    continue
+            nm = f["properties"].get("name") or f["properties"].get("highway")
+            if nm:
+                names.append(nm)
+        seen = set()
+        uniq = []
+        for n in names:
+            if n not in seen:
+                seen.add(n)
+                uniq.append(n)
+        return uniq
 
     def split_cluster(cluster):
         """Recursively partition a very large cluster into ~equal quadrants so
@@ -273,48 +380,72 @@ def compute_stats(grid_features, infra_features, years, meta):
                 out.extend(split_cluster(q))
         return out or [cluster]
 
-    for i, f in enumerate(grid_features):
-        if i in visited or f["properties"]["hotspot_class"] < 3:
-            continue
-        stack = [i]
-        visited.add(i)
-        cluster = []
-        while stack:
-            cur = stack.pop()
-            cluster.append(cur)
-            c = grid_features[cur]["geometry"]["coordinates"][0][0]
-            for nb in neighbors(cur, c[1], c[0], step_lat, step_lon):
-                if nb not in visited and grid_features[nb]["properties"]["hotspot_class"] >= 3:
-                    visited.add(nb)
-                    stack.append(nb)
-        for sub in split_cluster(cluster):
-            area = sum(grid_features[j]["properties"]["area_km2"] for j in sub)
-            pop = sum(grid_features[j]["properties"]["pop"] for j in sub)
-            hosp = sum(grid_features[j]["properties"].get("hospitals", 0) for j in sub)
-            sch = sum(grid_features[j]["properties"].get("schools", 0) for j in sub)
-            road = round(sum(grid_features[j]["properties"].get("road_km", 0) for j in sub), 1)
-            avg_score = sum(max(grid_features[j]["properties"]["flood"],
-                                grid_features[j]["properties"]["drought"])
-                            for j in sub) / len(sub)
-            flood_share = sum(grid_features[j]["properties"]["flood"] for j in sub) / len(sub)
-            drought_share = sum(grid_features[j]["properties"]["drought"] for j in sub) / len(sub)
-            lat = sum(grid_features[j]["geometry"]["coordinates"][0][0][1] for j in sub) / len(sub)
-            lon = sum(grid_features[j]["geometry"]["coordinates"][0][0][0] for j in sub) / len(sub)
-            if not (len(sub) >= 2 and area >= 8.0):
+    def val_in(p, key, yi):
+        return p[key][yi] if (isinstance(p.get(key), list) and len(p[key]) == ny) else p[key]
+
+    def hotspot_score(j, yi):
+        p = grid_features[j]["properties"]
+        return max(val_in(p, "flood_trend", yi), val_in(p, "drought_trend", yi))
+
+    def cluster_hotspots(yi):
+        """Flood-fill clusters of High/Very High multi-hazard cells for one
+        year index, returning hotspot records ranked by area (largest first)."""
+        def class_of(j):
+            return classify(hotspot_score(j, yi), CLASS_BREAKS)
+
+        found = []
+        visited = set()
+        for i, f in enumerate(grid_features):
+            if i in visited or class_of(i) < 3:
                 continue
-            hotspots.append({
-                "id": len(hotspots) + 1,
-                "level": CLASS_NAMES[classify(avg_score, CLASS_BREAKS)],
-                "dominant": "Flood" if flood_share >= drought_share else "Drought",
-                "area_km2": round(area, 1),
-                "pop": pop,
-                "hospitals": hosp,
-                "schools": sch,
-                "road_km": road,
-                "centroid": [round(lat, 5), round(lon, 5)],
-                "n_cells": len(sub),
-            })
-    hotspots.sort(key=lambda h: h["area_km2"], reverse=True)
+            stack = [i]
+            visited.add(i)
+            cluster = []
+            while stack:
+                cur = stack.pop()
+                cluster.append(cur)
+                c = grid_features[cur]["geometry"]["coordinates"][0][0]
+                for nb in neighbors(cur, c[1], c[0], step_lat, step_lon):
+                    if nb not in visited and class_of(nb) >= 3:
+                        visited.add(nb)
+                        stack.append(nb)
+            for sub in split_cluster(cluster):
+                area = sum(grid_features[j]["properties"]["area_km2"] for j in sub)
+                pop = sum(grid_features[j]["properties"]["pop"] for j in sub)
+                hosp = sum(grid_features[j]["properties"].get("hospitals", 0) for j in sub)
+                sch = sum(grid_features[j]["properties"].get("schools", 0) for j in sub)
+                road = round(sum(grid_features[j]["properties"].get("road_km", 0) for j in sub), 1)
+                avg_score = sum(hotspot_score(j, yi) for j in sub) / len(sub)
+                flood_share = sum(val_in(grid_features[j]["properties"], "flood_trend", yi) for j in sub) / len(sub)
+                drought_share = sum(val_in(grid_features[j]["properties"], "drought_trend", yi) for j in sub) / len(sub)
+                lat = sum(grid_features[j]["geometry"]["coordinates"][0][0][1] for j in sub) / len(sub)
+                lon = sum(grid_features[j]["geometry"]["coordinates"][0][0][0] for j in sub) / len(sub)
+                if not (len(sub) >= 2 and area >= 8.0):
+                    continue
+                found.append({
+                    "id": len(found) + 1,
+                    "year": int(years[yi]),
+                    "name": dominant_zone_name(sub, lat, lon),
+                    "level": CLASS_NAMES[classify(avg_score, CLASS_BREAKS)],
+                    "dominant": "Flood" if flood_share >= drought_share else "Drought",
+                    "area_km2": round(area, 1),
+                    "pop": pop,
+                    "hospitals": hosp,
+                    "schools": sch,
+                    "road_km": road,
+                    "hospital_names": collect_asset_names(sub, "hospital"),
+                    "school_names": collect_asset_names(sub, "school"),
+                    "road_names": collect_asset_names(sub, "road"),
+                    "centroid": [round(lat, 5), round(lon, 5)],
+                    "n_cells": len(sub),
+                })
+        found.sort(key=lambda h: h["area_km2"], reverse=True)
+        return found
+
+    # hotspots for the current (last) year stay on `stats.hotspots`; the full
+    # per-year series feeds the year slider on the Hotspots page / map layer.
+    hotspots = cluster_hotspots(ny - 1)
+    hotspots_by_year = {str(years[yi]): cluster_hotspots(yi) for yi in range(ny)}
 
     # --- alerts ------------------------------------------------------------ #
     n_flood_hi = sum(1 for c in flood_class_cy if c >= 3)
@@ -388,6 +519,7 @@ def compute_stats(grid_features, infra_features, years, meta):
         },
         "zones": zone_table,
         "hotspots": hotspots,
+        "hotspots_by_year": hotspots_by_year,
         "alerts": alerts,
     }
     return stats
@@ -403,13 +535,24 @@ def write_json(path, data):
 
 
 def write_bundle(path, grid_fc, infra_fc, stats, meta):
-    """Write the offline-loadable JS bundle consumed by the dashboard."""
+    """Write the offline-loadable JS bundle consumed by the dashboard.
+
+    If a `lahore_boundary.geojson` sits next to the output path it is embedded
+    as the top-level `boundary` field (the district outline shown on the map).
+    """
+    boundary = None
+    bpath = os.path.join(os.path.dirname(path), "lahore_boundary.geojson")
+    if os.path.exists(bpath):
+        with open(bpath, "r", encoding="utf-8") as fh:
+            boundary = json.load(fh)
     payload = {
         "meta": meta,
         "grid": grid_fc,
         "infra": infra_fc,
         "stats": stats,
     }
+    if boundary:
+        payload["boundary"] = boundary
     js = (
         "// AUTO-GENERATED by tools/ -- do not edit by hand.\n"
         "// Regenerate with: python tools/generate_data.py\n"
